@@ -25,8 +25,8 @@ Create Hosted Kubeflow Pipelines Instance
 In CloudShell:
 Run:
 ```
-git clone https://github.com/GoogleCloudPlatform/training-data-analyst
-cd training-data-analyst/courses/machine_learning/deepdive/06_structured/pipelines
+git clone https://github.com/CloudVLab/lab-assets.git
+cd lab-assets/courses/machine_learning/deepdive/06_structured/pipelines
 ./setup_auth.sh kfpdemo us-central1-a cluster-1 default
 ```
 * The first parameter is the service account you are using. I'm calling it kfpdemo
@@ -50,10 +50,10 @@ Create Notebooks instance
 * Click on the URL for Open JupyterLab
 * Open a Terminal
 * Type:
-    ```git clone https://github.com/GoogleCloudPlatform/training-data-analyst```
+    ```https://github.com/CloudVLab/lab-assets.git```
 
 ### 2b. Navigate to notebook for development workflow
-* On the left-hand side menu, navigate to this notebook (training-data-analyst/courses/machine_learning/deepdive/06_structured/7_pipelines.ipynb)
+* On the left-hand side menu, navigate to this notebook (lab-assets/labs/courses/machine_learning/deepdive/06_structured/7_pipelines.ipynb)
 * Change the pipelines host in the notebook to reflect the URL of your KFP installation
 * Run the cells in that notebook to deploy the pipeline manually.
 

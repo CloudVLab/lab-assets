@@ -25,7 +25,7 @@ echo "Continuing to train model in $TRIALID with nnsize=$NNSIZE batch_size=$BATC
 
 # directory containing trainer package in Docker image
 # see Dockerfile
-CODEDIR=/babyweight/src/training-data-analyst/courses/machine_learning/deepdive/06_structured
+CODEDIR=/babyweight/src/lab-assets/labs/ocbl051/deepdive/06_structured
 
 FROMDIR=gs://${BUCKET}/babyweight/hyperparam/$TRIALID
 OUTDIR=gs://${BUCKET}/babyweight/traintuned
