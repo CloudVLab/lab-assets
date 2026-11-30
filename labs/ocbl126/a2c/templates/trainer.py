@@ -19,16 +19,12 @@ import json
 import os
 import sys
 
-from google.cloud import storage
 import gym
-from gym.wrappers.monitoring.video_recorder import VideoRecorder
 import hypertune
+import numpy as np
 import tensorflow as tf
-from tensorflow.keras.callbacks import TensorBoard
 
 from . import model
-
-RECORDING_NAME = "recording.mp4"
 
 
 def _parse_arguments(argv):
@@ -46,17 +42,17 @@ def _parse_arguments(argv):
         default=2000)
     parser.add_argument(
         '--learning_rate',
-        help='Learning rate for the nueral network',
+        help='Learning rate for the neural network',
         type=float,
         default=0.0005)
     parser.add_argument(
         '--critic_weight',
-        help='Learning rate for the nueral network',
+        help='Weight for the critic loss',
         type=float,
         default=0.95)
     parser.add_argument(
         '--hidden_neurons',
-        help='The number of nuerons to use per layer',
+        help='The number of neurons to use per layer',
         type=int,
         default=128)
     parser.add_argument(
@@ -66,12 +62,12 @@ def _parse_arguments(argv):
         default=0.995)
     parser.add_argument(
         '--batch_size',
-        help='How often to print the score, 0 if never',
+        help='Number of transitions to collect before each update',
         type=int,
         default=32)
     parser.add_argument(
         '--entropy',
-        help='How often to print the score, 0 if never',
+        help='Entropy regularization coefficient',
         type=float,
         default=0.0001)
     parser.add_argument(
@@ -87,12 +83,21 @@ def _parse_arguments(argv):
     parser.add_argument(
         '--eval_rate',
         help="""While training, perform an on-policy simulation and record
-        metrics to tensorboard every <record_rate> steps, 0 if never. Use
+        metrics to tensorboard every <eval_rate> steps, 0 if never. Use
         higher values to avoid hyperparameter tuning "too many metrics"
         error""",
         type=int,
         default=50)
     return parser.parse_known_args(argv)
+
+
+def _resolve_output_path(job_dir, trial_id):
+    """Resolves per-trial output directory, mapping gs:// to /gcs/ on Vertex AI."""
+    base = job_dir.rstrip('/')
+    path = '{}/trial_{}'.format(base, trial_id) if trial_id else base
+    if path.startswith('gs://') and os.path.isdir('/gcs'):
+        return '/gcs/' + path[5:]
+    return path
 
 
 def _run(game, network_params, memory_params, ops):
@@ -103,100 +108,101 @@ def _run(game, network_params, memory_params, ops):
     episodes set by the user.
 
     Args:
-      args: The arguments from the command line parsed by_parse_arguments.
+      game: Name of the OpenAI Gym environment.
+      network_params: Tuple of network hyperparameters.
+      memory_params: Tuple of replay buffer hyperparameters.
+      ops: Namespace of training run options from _parse_arguments.
     """
     # Setup TensorBoard Writer.
-    trial_id = json.loads(
-        os.environ.get('TF_CONFIG', '{}')).get('task', {}).get('trial', '')
-    output_path = ops.job_dir if not trial_id else ops.job_dir + '/'
-    tensorboard = TensorBoard(log_dir=output_path)
+    trial_id = (
+        os.environ.get('CLOUD_ML_TRIAL_ID')
+        or json.loads(os.environ.get('TF_CONFIG', '{}')).get('task', {}).get('trial', '')
+    )
+    output_path = _resolve_output_path(ops.job_dir, trial_id)
+    if not output_path.startswith('gs://'):
+        os.makedirs(output_path, exist_ok=True)
+    summary_writer = tf.summary.create_file_writer(output_path)
     hpt = hypertune.HyperTune()
 
-    graph = tf.Graph()
-    with graph.as_default():
-        env = gym.make(game)
-        agent = _create_agent(env, network_params, memory_params)
-        rewards = []
-        tensorboard.set_model(agent.policy)
+    env = gym.make(game)
+    agent = _create_agent(env, network_params, memory_params)
+    rewards = []
 
-        def _train_or_evaluate(print_score, training=False):
-            """Runs a gaming simulation and writes results for tensorboard.
+    def _train_or_evaluate(episode, print_score, training=False):
+        """Runs a gaming simulation and logs score if enabled."""
+        reward = _play(agent, env, training)
+        if print_score:
+            print(
+                'Train - ',
+                'Episode: {}'.format(episode),
+                'Total reward: {}'.format(reward),
+            )
+        return reward
 
-            Args:
-                print_score (bool): True to print a score to the console.
-                training (bool): True if the agent is training, False to eval.
+    for episode in range(1, ops.episodes + 1):
+        print_score = ops.print_rate and episode % ops.print_rate == 0
+        get_summary = (
+            (ops.eval_rate and episode % ops.eval_rate == 0)
+            or episode == ops.episodes
+        )
+        rewards.append(_train_or_evaluate(episode, print_score, training=True))
 
-            Returns:
-                loss if training, else reward for evaluating.
-            """
-            reward = _play(agent, env, training)
-            if print_score:
-                print(
-                    'Train - ',
-                    'Episode: {}'.format(episode),
-                    'Total reward: {}'.format(reward),
-                )
-            return reward
+        if get_summary and rewards:
+            avg_reward = float(sum(rewards) / len(rewards))
+            with summary_writer.as_default():
+                tf.summary.scalar('eval_reward', avg_reward, step=episode)
+            summary_writer.flush()
+            hpt.report_hyperparameter_tuning_metric(
+                hyperparameter_metric_tag='avg_reward',
+                metric_value=avg_reward,
+                global_step=episode)
+            print(
+                'Eval - ',
+                'Episode: {}'.format(episode),
+                'Average Reward: {}'.format(avg_reward),
+            )
+            rewards = []
 
-        for episode in range(1, ops.episodes+1):
-            print_score = ops.print_rate and episode % ops.print_rate == 0
-            get_summary = ops.eval_rate and episode % ops.eval_rate == 0
-            rewards.append(_train_or_evaluate(print_score, training=True))
+    env.close()
+    summary_writer.close()
 
-            if get_summary:
-                avg_reward = sum(rewards) / len(rewards)
-                summary =  {'eval_reward': avg_reward}
-                tensorboard.on_epoch_end(episode, summary)
-                hpt.report_hyperparameter_tuning_metric(
-                    hyperparameter_metric_tag='avg_reward',
-                    metric_value=avg_reward,
-                    global_step=episode)
-                print(
-                    'Eval - ',
-                    'Episode: {}'.format(episode),
-                    'Average Reward: {}'.format(avg_reward),
-                )
-                rewards = []
-
-        tensorboard.on_train_end(None)
-        _record_video(env, agent, output_path)
-        agent.policy.save(output_path, save_format='tf')
+    model_filename = 'policy.keras'
+    if output_path.startswith('gs://'):
+        from google.cloud import storage
+        agent.policy.save(model_filename)
+        bucket_name, blob_prefix = output_path[5:].split('/', 1)
+        storage_client = storage.Client()
+        bucket = storage_client.bucket(bucket_name)
+        blob = bucket.blob(blob_prefix.rstrip('/') + '/' + model_filename)
+        blob.upload_from_filename(model_filename)
+    else:
+        agent.policy.save(os.path.join(output_path, model_filename))
 
 
-def _play(agent, env, training, recorder=None):
+def _play(agent, env, training):
     """Plays through one episode of the game.
-
-    Initializes TensorFlow, the training agent, and the game environment.
-    The agent plays the game from the starting state for a number of
-    episodes set by the user.
 
     Args:
       agent: The actor learning to play in the given environment.
-      env: The environment for the agent to act in. This code is intended for
-        use with OpenAI Gym, but the user can alter the code to provide their
-        own environment.
+      env: The environment for the agent to act in.
       training (bool): True if the agent is training.
-      recorder (optional): A gym video recorder object to save the simulation
-        to a movie.
     """
     episode_reward = 0  # The total reward for an episode.
-    state = env.reset().tolist()  # Set up Environment and get start state.
+    state = np.asarray(env.reset(), dtype=np.float32)  # Get start state.
     done = False
-    if recorder:
-        recorder.capture_frame()
 
     while not done:
         action = agent.act(state)
         state_prime, reward, done, _ = env.step(action)
+        state_prime = np.asarray(state_prime, dtype=np.float32)
         episode_reward += reward
-        next_value = agent.critic.predict([[state_prime]])
+        next_value = agent.critic(
+            np.expand_dims(state_prime, axis=0), training=False).numpy()
         agent.memory.add((state, action, reward, done, next_value))
 
         if training and agent.memory.check_full():
             agent.learn()
 
-        if recorder:
-            recorder.capture_frame()
         state = state_prime  # st+1 is now our current state.
 
     return episode_reward
@@ -213,34 +219,12 @@ def _create_agent(env, network_params, memory_params):
     Returns:
       An RL agent.
     """
-    space_shape = env.observation_space.shape[0]
+    space_shape = env.observation_space.shape
     action_size = env.action_space.n
     actor, critic, policy = model.build_networks(
         space_shape, action_size, *network_params)
     memory = model.Memory(*memory_params)
     return model.Agent(actor, critic, policy, memory, action_size)
-
-
-def _record_video(env, agent, output_path):
-    """Records a video of an agent playing a gaming simulation.
-
-    Args:
-      env: The environment for the agent to act in.
-      agent: An RL agent created by _create_agent.
-      output_path (str): The directory path of where to save the recording.
-    """
-    video_recorder = VideoRecorder(env, RECORDING_NAME)
-    _play(agent, env, False, recorder=video_recorder)
-    video_recorder.close()
-    env.close()
-
-    # Check if output directory is google cloud and save there if so.
-    if output_path.startswith("gs://"):
-        [bucket_name, blob_path] = output_path[5:].split("/", 1)
-        storage_client = storage.Client()
-        bucket = storage_client.get_bucket(bucket_name)
-        blob = bucket.blob(blob_path + RECORDING_NAME)
-        blob.upload_from_filename(RECORDING_NAME)
 
 
 def main():
