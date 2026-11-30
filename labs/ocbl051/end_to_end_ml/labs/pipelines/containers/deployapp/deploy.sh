@@ -9,7 +9,7 @@ fi
 export MODEL_NAME=$1
 export MODEL_VERSION=$2
 
-cd /babyweight/src/training-data-analyst/courses/machine_learning/deepdive/06_structured/serving/application
+cd /babyweight/src/lab-assets/courses/machine_learning/deepdive/06_structured/serving/application
 
 pip install -r requirements.txt -t lib
 gcloud app create

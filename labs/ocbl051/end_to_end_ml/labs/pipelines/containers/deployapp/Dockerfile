@@ -16,7 +16,7 @@ FROM google/cloud-sdk:latest
 
 RUN mkdir -p /babyweight/src && \
     cd /babyweight/src && \
-    git clone https://github.com/GoogleCloudPlatform/training-data-analyst
+    git clone https://github.com/CloudVLab/lab-assets.git
 
 COPY deploy.sh ./
 

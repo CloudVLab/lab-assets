@@ -18,8 +18,8 @@
 
 
 CONTAINER_NAME=babyweight-pipeline-$(basename $(pwd))
-DIR_IN_REPO=$(pwd | sed 's%training-data-analyst/% %g' | awk '{print $2}')
-REPO_DIR=$(pwd | sed 's%training-data-analyst/%training-data-analyst %g' | awk '{print $1}')
+DIR_IN_REPO=$(pwd | sed 's%lab-assets/% %g' | awk '{print $2}')
+REPO_DIR=$(pwd | sed 's%lab-assets/%lab-assets %g' | awk '{print $1}')
 
 echo "Creating ${CONTAINER_NAME}:latest from this Dockerfile:"
 cat ${REPO_DIR}/${DIR_IN_REPO}/Dockerfile

@@ -13,7 +13,7 @@ REGION=us-central1
 
 # directory containing trainer package in Docker image
 # see Dockerfile
-CODEDIR=/babyweight/src/training-data-analyst/courses/machine_learning/deepdive/06_structured
+CODEDIR=/babyweight/src/lab-assets/labs/ocbl051/deepdive/06_structured
 
 OUTDIR=gs://${BUCKET}/babyweight/hyperparam
 JOBNAME=babyweight_$(date -u +%y%m%d_%H%M%S)
