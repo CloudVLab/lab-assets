@@ -17,7 +17,9 @@
 import argparse
 import json
 import os
+import shutil
 import sys
+import tempfile
 
 import gym
 import hypertune
@@ -167,16 +169,18 @@ def _run(game, network_params, memory_params, ops):
     summary_writer.close()
 
     model_filename = 'policy.keras'
-    if output_path.startswith('gs://'):
-        from google.cloud import storage
-        agent.policy.save(model_filename)
-        bucket_name, blob_prefix = output_path[5:].split('/', 1)
-        storage_client = storage.Client()
-        bucket = storage_client.bucket(bucket_name)
-        blob = bucket.blob(blob_prefix.rstrip('/') + '/' + model_filename)
-        blob.upload_from_filename(model_filename)
-    else:
-        agent.policy.save(os.path.join(output_path, model_filename))
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        local_model_path = os.path.join(tmp_dir, model_filename)
+        agent.policy.save(local_model_path)
+        if output_path.startswith('gs://'):
+            from google.cloud import storage
+            bucket_name, blob_prefix = output_path[5:].split('/', 1)
+            storage_client = storage.Client()
+            bucket = storage_client.bucket(bucket_name)
+            blob = bucket.blob(blob_prefix.rstrip('/') + '/' + model_filename)
+            blob.upload_from_filename(local_model_path)
+        else:
+            shutil.copy2(local_model_path, os.path.join(output_path, model_filename))
 
 
 def _play(agent, env, training):

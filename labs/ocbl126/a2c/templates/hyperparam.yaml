@@ -1,40 +1,55 @@
-# Creating a .yaml File
-trainingInput:
-  scaleTier: BASIC_GPU
-  hyperparameters:
-    maxTrials: 50
-    maxParallelTrials: 30
-    enableTrialEarlyStopping: False
+# Vertex AI Hyperparameter Tuning configuration template
+# Replace <your-bucket-here> and <job-name> before submitting directly,
+# or run the Setup cell in a2c_on_gcp.ipynb which generates this automatically.
+maxTrialCount: 4
+parallelTrialCount: 2
+studySpec:
+  metrics:
+  - metricId: avg_reward
     goal: MAXIMIZE
-    hyperparameterMetricTag: avg_reward
-    params:
-    - parameterName: learning_rate
-      type: DOUBLE
+  parameters:
+  - parameterId: learning_rate
+    doubleValueSpec:
       minValue: 0.0
       maxValue: 0.01
-      scaleType: UNIT_LINEAR_SCALE
-    - parameterName: critic_weight
-      type: DOUBLE
+    scaleType: UNIT_LINEAR_SCALE
+  - parameterId: critic_weight
+    doubleValueSpec:
       minValue: 0.0
       maxValue: 1.0
-      scaleType: UNIT_LINEAR_SCALE
-    - parameterName: hidden_neurons
-      type: INTEGER
+    scaleType: UNIT_LINEAR_SCALE
+  - parameterId: hidden_neurons
+    integerValueSpec:
       minValue: 10
       maxValue: 1000
-      scaleType: UNIT_LINEAR_SCALE
-    - parameterName: batch_size
-      type: INTEGER
+    scaleType: UNIT_LINEAR_SCALE
+  - parameterId: batch_size
+    integerValueSpec:
       minValue: 10
       maxValue: 256
-      scaleType: UNIT_LOG_SCALE
-    - parameterName: gamma
-      type: DOUBLE
+    scaleType: UNIT_LOG_SCALE
+  - parameterId: gamma
+    doubleValueSpec:
       minValue: 0.8
       maxValue: 1.0
-      scaleType: UNIT_LINEAR_SCALE
-    - parameterName: entropy
-      type: DOUBLE
+    scaleType: UNIT_LINEAR_SCALE
+  - parameterId: entropy
+    doubleValueSpec:
       minValue: 0.0
       maxValue: 0.1
-      scaleType: UNIT_LINEAR_SCALE
+    scaleType: UNIT_LINEAR_SCALE
+trialJobSpec:
+  workerPoolSpecs:
+  - machineSpec:
+      machineType: n1-standard-4
+    replicaCount: 1
+    containerSpec:
+      imageUri: us-docker.pkg.dev/vertex-ai/training/tf-cpu.2-17.py310:latest
+      command:
+      - bash
+      - -c
+      - pip install -q gym==0.12.5 && mkdir -p trainer && touch trainer/__init__.py && cp /gcs/<your-bucket-here>/<job-name>/trainer/*.py trainer/ && python3 -m trainer.trainer "$@"
+      - --
+      args:
+      - --job-dir=gs://<your-bucket-here>/<job-name>/
+      - --episodes=100

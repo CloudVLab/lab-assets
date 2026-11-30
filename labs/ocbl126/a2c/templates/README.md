@@ -1,34 +1,26 @@
-# Actor-Critic Deploy to Docker
+# Actor-Critic Hyperparameter Tuning on Vertex AI
 
-This readme is a set of instructions on how to incoporate the actor-critic templates in this folder into the docker environment set up in the rl/dqn folder.
+This folder contains the Actor-Critic (A2C) training templates (`model.py` and `trainer.py`) and a reference Vertex AI hyperparameter tuning configuration (`hyperparam.yaml`) used by `a2c_on_gcp.ipynb`.
 
-To start, run the following code in a terminal to copy over the needed files and replace the dqn files with their respective actor-critic templates.
+To submit a hyperparameter tuning job manually from the `a2c` directory:
 
-    [ -e policy_gradients ] && rm -r policy_gradients
-    cp -r ../../dqn policy_gradients
-    rm policy_gradients/dqns_on_gcp.ipynb
-    rm -r policy_gradients/images
-    cp hyperparam.yaml policy_gradients/hyperparam.yaml
-    cp model.py policy_gradients/trainer/model.py
-    cp trainer.py policy_gradients/trainer/trainer.py
+1. Upload `model.py` and `trainer.py` to your Cloud Storage bucket:
 
-Run the below cell to build the docker container and store it on Goolge Cloud. Replace the PROJECT and BUCKET variables with your respective Google Cloud Project and Bucket IDs.
+    ```bash
+    BUCKET=<your-bucket-here>
+    JOB_NAME=pg_on_gcp_$(date -u +%y%m%d_%H%M%S)
+    REGION=<your-region-here>
 
-    PROJECT=your-project-id
-    BUCKET=your-bucket-id
-    JOB_NAME=a2c_on_gcp$(date -u +%y%m%d_%H%M%S)
-    REGION='us-central1'
-    IMAGE_URI=gcr.io/$PROJECT/a2c_on_gcp
+    gcloud storage cp templates/model.py templates/trainer.py gs://${BUCKET}/${JOB_NAME}/trainer/
+    ```
 
-    docker build -f policy_gradients/Dockerfile -t $IMAGE_URI ./
-    docker push $IMAGE_URI
-    
-Hyperparameter tuning can then be deployed with the following:
+2. Update `<your-bucket-here>` and `<job-name>` in `templates/hyperparam.yaml` (or run the Setup cell in `a2c_on_gcp.ipynb`, which generates `templates/vertex_hyperparam.yaml` automatically).
 
-    gcloud ai-platform jobs submit training $JOB_NAME \
-        --staging-bucket=gs://$BUCKET  \
-        --region=$REGION  \
-        --master-image-uri=$IMAGE_URI \
-        --scale-tier=BASIC_GPU\
-        --job-dir=gs://$BUCKET/$JOB_NAME \
-        --config=hyperparam.yaml
+3. Submit the job to Vertex AI:
+
+    ```bash
+    gcloud ai hp-tuning-jobs create \
+        --region=$REGION \
+        --display-name=$JOB_NAME \
+        --config=templates/hyperparam.yaml
+    ```
