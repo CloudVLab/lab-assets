@@ -14,7 +14,7 @@ spec:
     spec:
       containers:
       - name: loadgen
-        image: k8s.gcr.io/busybox
+        image: busybox:1.36
         args:
         - /bin/sh
         - -c
